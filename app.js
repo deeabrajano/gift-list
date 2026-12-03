@@ -574,7 +574,7 @@
         </label>
       </div>
       <input type="date" name="giveCustom" class="field" value="${giveSel === "custom" ? esc(give) : ""}" style="${giveSel === "custom" ? "" : "display:none;"}width:100%;border:1.5px solid #e6d5cb;border-radius:12px;padding:10px 12px;margin:-4px 0 12px;font-size:16px" aria-label="Custom give date" />
-      <div class="quick" style="margin:-6px 0 6px">${quick.map(([l, d]) => `<button type="button" data-quick-buy="${d}" aria-pressed="${obj.buyBy === d}">Buy by ${l}</button>`).join("")}<button type="button" data-quick-buy="">Clear</button></div>
+      <div class="quick" style="margin:-6px 0 6px">${quick.map(([l, d]) => `<button type="button" data-quick-buy="${d}" aria-pressed="${obj.buyBy === d}">${l}</button>`).join("")}<button type="button" data-quick-buy="">Clear</button></div>
       ${inherit && (inherit.buyBy || inherit.giveDate) ? `<div class="hint" style="margin-bottom:12px">Blank dates use ${esc(inherit.name)}'s: ${[inherit.buyBy && "buy by " + shortDate(inherit.buyBy), inherit.giveDate && "give " + giveLabel(inherit.giveDate)].filter(Boolean).join(", ")}</div>` : ""}`;
   }
   function readDates(form) {
