@@ -19,6 +19,14 @@
   ];
   const LABEL = Object.fromEntries(STATUSES.map((s) => [s.k, s.label]));
   const NEXT = { todo: "bought", bought: "wrapped", wrapped: "given", given: "todo" };
+  const PEOPLE = ["Dee", "Anael"];
+  const ROLES = [
+    { k: "housekeeping", label: "Housekeeping" },
+    { k: "security", label: "Security" },
+    { k: "other", label: "Other staff" },
+  ];
+  const ROLE_LABEL = Object.fromEntries(ROLES.map((r) => [r.k, r.label]));
+  const PAGES = [["board", "Board"], ["family", "For Family"], ["rice", "5KG Rice"]];
   const isBought = (s) => !!s && s !== "todo";
 
   const $app = document.getElementById("app");
@@ -30,6 +38,7 @@
   let doc = null;
   let lastJson = "";
   let me = localStorage.getItem(LS_ME) || "";
+  if (!["Dee", "Anael"].includes(me)) me = "";
   let view = localStorage.getItem(LS_VIEW) || (matchMedia("(min-width: 820px)").matches ? "kanban" : "list");
   let catFilter = "all";
   let statusFilter = "all";
@@ -55,9 +64,10 @@
   function readHash() {
     const h = location.hash;
     const m = h.match(/list=([a-z0-9-]{16,})/i);
-    return { listId: m ? m[1] : "", page: /page=family/.test(h) ? "family" : "board" };
+    const pm = h.match(/page=(family|rice)/);
+    return { listId: m ? m[1] : "", page: pm ? pm[1] : "board" };
   }
-  const listHash = (p) => "#list=" + listId + (p === "family" ? "&page=family" : "");
+  const listHash = (p) => "#list=" + listId + (p && p !== "board" ? "&page=" + p : "");
   const shareUrl = () => location.origin + location.pathname + "#list=" + listId;
 
   const pesoFmt = new Intl.NumberFormat("en-PH", { style: "currency", currency: "PHP", maximumFractionDigits: 0 });
@@ -151,10 +161,26 @@
     }
     delete d.gifts;
     delete d.recipients;
-    d.v = 2;
+    d.people = d.people || {};
+    if (!d.peopleSeeded) {
+      if (!d.people.anael) d.people.anael = { name: "Anael" };
+      d.peopleSeeded = true;
+    }
+    d.rice = d.rice || { pricePerBag: null };
+    if (!d.riceSeeded) {
+      const seed = [["housekeeping", 3], ["security", 3], ["other", 2]];
+      for (const [role, n] of seed) {
+        for (let i = 1; i <= n; i++) {
+          const id = `rice-${role}-${i}`;
+          if (!d.cards[id]) d.cards[id] = { id, page: "rice", role, recipient: "", notes: "", price: null, status: "todo", addedBy: "", createdAt: i, updatedAt: 0 };
+        }
+      }
+      d.riceSeeded = true;
+    }
+    d.v = 3;
     d.title = d.title || "Christmas Gift List";
   }
-  const needsSchema = (d) => d.v !== 2 || !d.seeded || !d.cards || !!d.gifts;
+  const needsSchema = (d) => !d.seeded || !d.riceSeeded || !d.peopleSeeded || !d.cards || !!d.gifts;
   const emptyDoc = () => { const d = { recipients: {}, gifts: {} }; ensureSchema(d); d.updatedAt = Date.now(); return d; };
 
   const cat = (c) => (c.categoryId ? doc.categories[c.categoryId] : null);
@@ -162,6 +188,7 @@
   const effGive = (c) => c.giveDate || cat(c)?.giveDate || "";
   const catCards = (id) => Object.values(doc.cards).filter((c) => c.page === "board" && c.categoryId === id);
   function cardBudget(c) {
+    if (c.page === "rice") return c.price ?? doc.rice?.pricePerBag ?? null;
     if (c.budget != null) return c.budget;
     const k = cat(c);
     if (k && k.budget != null) {
@@ -173,6 +200,7 @@
   const cardSpent = (c) => (isBought(c.status) ? c.price ?? cardBudget(c) ?? 0 : 0);
   const due = (c) => (c.status === "todo" ? dueInfo(effBuyBy(c)) : null);
   const familyCards = () => Object.values(doc.cards).filter((c) => c.page === "family");
+  const riceCards = () => Object.values(doc.cards).filter((c) => c.page === "rice");
   const recipKey = (s) => String(s || "").trim().toLowerCase();
 
   async function fetchDoc() {
@@ -253,30 +281,33 @@
 
   // ---------- icons ----------
   const ICON = {
-    check: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>`,
-    bow: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round"><path d="M12 12c-3-4.5-8-5-8-1.5S9 14 12 12zM12 12c3-4.5 8-5 8-1.5S15 14 12 12z"/><path d="M12 12l-3 7M12 12l3 7" stroke-linecap="round"/></svg>`,
-    heart: `<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 20s-7.5-4.6-7.5-10A4.2 4.2 0 0112 7.7 4.2 4.2 0 0119.5 10c0 5.4-7.5 10-7.5 10z"/></svg>`,
+    check: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>`,
+    box: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><rect x="5" y="9" width="14" height="10"/><path d="M4 9h16M12 9v10"/></svg>`,
+    done: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 12.5l4 4L15 9M10.5 15.5l1 1L20 8"/></svg>`,
     cart: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#b3202c" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4h2.5l2.2 10.5h10.6L20.5 8H7"/><circle cx="9.5" cy="19" r="1.5"/><circle cx="17" cy="19" r="1.5"/></svg>`,
     chevron: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>`,
   };
-  const tickIcon = (s) => (s === "bought" ? ICON.check : s === "wrapped" ? ICON.bow : s === "given" ? ICON.heart : "");
+  const tickIcon = (s) => (s === "bought" ? ICON.check : s === "wrapped" ? ICON.box : s === "given" ? ICON.done : "");
 
-  const HOLLY = `
-    <svg class="badge" viewBox="0 0 120 120" aria-hidden="true">
-      <circle cx="60" cy="60" r="56" fill="none" stroke="#b3202c" stroke-width="2.5"/>
-      <circle cx="60" cy="60" r="50" fill="none" stroke="#b3202c" stroke-width="1" stroke-dasharray="2 4"/>
-      <g fill="#fffdf9" stroke="#1d5c3c" stroke-width="2.6" stroke-linejoin="round">
-        <path d="M58 62 C50 52 38 46 24 47 C28 51 27 55 22 58 C28 60 29 64 26 69 C32 69 35 72 35 77 C45 75 54 70 58 62 Z"/>
-        <path d="M62 62 C70 52 82 46 96 47 C92 51 93 55 98 58 C92 60 91 64 94 69 C88 69 85 72 85 77 C75 75 66 70 62 62 Z"/>
-      </g>
-      <g fill="none" stroke="#1d5c3c" stroke-width="1.6" stroke-linecap="round">
-        <path d="M57 62 C46 58 36 58 27 60"/><path d="M63 62 C74 58 84 58 93 60"/>
-      </g>
-      <g fill="#b3202c" stroke="#8f1823" stroke-width="1.5">
-        <circle cx="53" cy="56" r="7"/><circle cx="67" cy="56" r="7"/><circle cx="60" cy="45" r="7"/>
-      </g>
-      <g fill="#fff" opacity=".85"><circle cx="51" cy="54" r="1.6"/><circle cx="65" cy="54" r="1.6"/><circle cx="58" cy="43" r="1.6"/></g>
-      <text x="60" y="96" text-anchor="middle" font-family="Poppins, sans-serif" font-size="11" font-weight="600" letter-spacing="3" fill="#b3202c">${christmasYear()}</text>
+  function roman(n) {
+    const map = [[1000, "M"], [900, "CM"], [500, "D"], [400, "CD"], [100, "C"], [90, "XC"], [50, "L"], [40, "XL"], [10, "X"], [9, "IX"], [5, "V"], [4, "IV"], [1, "I"]];
+    let out = "";
+    for (const [v, r] of map) while (n >= v) { out += r; n -= v; }
+    return out;
+  }
+  const leaves = (side) => {
+    const sx = side < 0 ? "scale(-1,1) translate(-120,0)" : "";
+    return `<g transform="${sx}" fill="none" stroke="#2c4a36" stroke-width="1"><path d="M66 92 C80 90 90 82 94 68"/>
+      ${[[72, 90, -20], [80, 86, -35], [87, 80, -50], [92, 72, -65]].map(([x, y, r]) => `<ellipse cx="${x}" cy="${y}" rx="4.2" ry="1.7" transform="rotate(${r} ${x} ${y})" fill="#2c4a36" stroke="none"/>`).join("")}</g>`;
+  };
+  const CREST = `
+    <svg class="crest" viewBox="0 0 120 120" aria-hidden="true">
+      <circle cx="60" cy="60" r="57" fill="none" stroke="#b49a6a" stroke-width=".9"/>
+      <circle cx="60" cy="60" r="52.5" fill="none" stroke="#b49a6a" stroke-width=".5"/>
+      <path d="M60 17 L61.6 22.4 L67 24 L61.6 25.6 L60 31 L58.4 25.6 L53 24 L58.4 22.4 Z" fill="#7a1f2b"/>
+      <text x="60" y="70" text-anchor="middle" font-family="'Cormorant Garamond', Georgia, serif" font-size="30" font-style="italic" font-weight="500" fill="#1b2a41">D<tspan font-size="20" dx="1" dy="-2" fill="#b49a6a">&amp;</tspan><tspan dx="1" dy="2">A</tspan></text>
+      ${leaves(1)}${leaves(-1)}
+      <text x="60" y="104" text-anchor="middle" font-family="Poppins, sans-serif" font-size="6.5" letter-spacing="2.6" fill="#1b2a41">${roman(christmasYear())}</text>
     </svg>`;
 
   // ---------- model for rendering ----------
@@ -290,7 +321,16 @@
           cards: catCards(k.id).sort((a, b) => (a.number || 0) - (b.number || 0)),
         }));
     }
+    if (page === "rice") {
+      return ROLES.map((r) => ({
+        key: "rice:" + r.k, kind: "rice", id: r.k, name: r.label,
+        cards: riceCards().filter((c) => (ROLE_LABEL[c.role] ? c.role : "other") === r.k).sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0)),
+      }));
+    }
     const groups = new Map();
+    for (const [k, p] of Object.entries(doc.people || {})) {
+      groups.set(recipKey(p.name), { key: "fam:" + recipKey(p.name), kind: "fam", id: recipKey(p.name), name: p.name, cards: [], person: k });
+    }
     for (const c of familyCards()) {
       const k = recipKey(c.recipient);
       if (!groups.has(k)) groups.set(k, { key: "fam:" + k, kind: "fam", id: k, name: c.recipient.trim() || "Someone", cards: [] });
@@ -327,8 +367,9 @@
     const bx = boxes();
     const pageCards = page === "board"
       ? Object.values(doc.cards).filter((c) => c.page === "board" && (catFilter === "all" || c.categoryId === catFilter))
-      : familyCards();
+      : page === "rice" ? riceCards() : familyCards();
     const s = stats(pageCards);
+    const colCounts = Object.fromEntries(STATUSES.map((x) => [x.k, pageCards.filter((c) => (c.status || "todo") === x.k).length]));
     const daysToXmas = daysUntil(presets().day.date);
     const countdown =
       daysToXmas > 1 ? `<strong>${daysToXmas} days</strong> until Christmas` :
@@ -339,8 +380,6 @@
     if (s.overdue) alerts.push(`<span class="flag overdue">${s.overdue} overdue</span>`);
     if (s.soon) alerts.push(`<span class="flag soon">${s.soon} due within ${SOON_DAYS} days</span>`);
 
-    const colCounts = Object.fromEntries(STATUSES.map((x) => [x.k, pageCards.filter((c) => (c.status || "todo") === x.k).length]));
-
     $app.dataset.col = mobileCol;
     $app.innerHTML = `
       <header class="top">
@@ -350,27 +389,27 @@
       </header>
 
       <section class="hero">
-        <div class="titles"><span class="script">Christmas</span><span class="chunky">gift list</span></div>
-        ${HOLLY}
+        ${CREST}
+        <p class="eyebrow">Christmas ${christmasYear()}</p>
+        <h1>The Gift List</h1>
+        <p class="countdown">${countdown}</p>
       </section>
-      <p class="countdown">${countdown} · Manila time</p>
 
       <div class="navrow">
         <nav class="tabs" aria-label="Pages">
-          <a href="${listHash("board")}" ${page === "board" ? 'aria-current="page"' : ""}>Board</a>
-          <a href="${listHash("family")}" ${page === "family" ? 'aria-current="page"' : ""}>For Family</a>
+          ${PAGES.map(([k, l]) => `<a href="${listHash(k)}" ${page === k ? 'aria-current="page"' : ""}>${l}</a>`).join("")}
         </nav>
-        <div class="seg" role="group" aria-label="View">
-          <button data-act="view" data-v="list" aria-pressed="${view === "list"}">List</button>
-          <button data-act="view" data-v="kanban" aria-pressed="${view === "kanban"}">Kanban</button>
-        </div>
       </div>
 
       <section class="summary" aria-label="Summary">
+        ${page === "rice" ? `<div class="stat"><div class="label">Given</div><div class="value">${colCounts.given} <small>of ${s.total}</small></div></div>
+        <div class="stat"><div class="label">Bought</div><div class="value">${s.bought} <small>of ${s.total}</small></div></div>
+        <div class="stat money"><div class="label">Total</div><div class="value">${peso(s.budget)}</div></div>
+        <div class="stat money"><div class="label">Spent</div><div class="value">${peso(s.spent)}</div></div>` : `
         <div class="stat"><div class="label">Bought</div><div class="value">${s.bought} <small>of ${s.total}</small></div></div>
         <div class="stat"><div class="label">Left to buy</div><div class="value">${s.total - s.bought}</div></div>
         <div class="stat money"><div class="label">Budget</div><div class="value">${peso(s.budget)}</div></div>
-        <div class="stat money ${s.budget && s.spent > s.budget ? "over" : ""}"><div class="label">Spent</div><div class="value">${peso(s.spent)}</div></div>
+        <div class="stat money ${s.budget && s.spent > s.budget ? "over" : ""}"><div class="label">Spent</div><div class="value">${peso(s.spent)}</div></div>`}
       </section>
       ${alerts.length ? `<div class="alerts">${alerts.join("")}</div>` : ""}
 
@@ -387,7 +426,8 @@
       </div>
 
       ${page === "board" && catFilter === "all" ? `<button class="add-cat" data-act="add-category">+ Add a category</button>` : ""}
-      ${page === "family" ? `<button class="fab" data-act="add-family">+ Add a family gift</button>` : ""}
+      ${page === "family" ? `<button class="fab" data-act="add-family">Add a family gift</button>` : ""}
+      ${page === "rice" ? `<button class="fab" data-act="add-rice">Add recipient</button>` : ""}
     `;
     setSync(syncState === "idle" ? "saved" : syncState);
   }
@@ -402,7 +442,11 @@
       groups.push([["all", page === "board" ? "Any status" : "All"], ...STATUSES.map((x) => [x.k, x.label])]
         .map(([k, l]) => `<button class="chip" data-act="status-filter" data-v="${k}" aria-pressed="${statusFilter === k}">${l}</button>`).join(""));
     }
-    return groups.length ? `<div class="chips filters" aria-label="Filter">${groups.join('<span class="divider" aria-hidden="true"></span>')}</div>` : "";
+    const seg = `<div class="seg" role="group" aria-label="View">
+          <button data-act="view" data-v="list" aria-pressed="${view === "list"}">List</button>
+          <button data-act="view" data-v="kanban" aria-pressed="${view === "kanban"}">Columns</button>
+        </div>`;
+    return `<div class="toolbar"><div class="chips filters" aria-label="Filter">${groups.join('<span class="divider" aria-hidden="true"></span>')}</div>${seg}</div>`;
   }
 
   function boxHeader(b, st) {
@@ -416,13 +460,13 @@
     if (k?.giveDate) dates.push(`give ${giveLabel(k.giveDate)}`);
     return `
       <div class="box-tab">
-        <button class="tab" data-act="${b.kind === "cat" ? "edit-category" : "edit-recipient"}" data-id="${esc(b.id)}" title="Edit">
+        <button class="tab" data-act="${b.kind === "cat" ? "edit-category" : b.kind === "rice" ? "rice-settings" : "edit-recipient"}" data-id="${esc(b.id)}" title="Edit">
           <span class="for">FOR</span><span class="name">${esc(b.name)}</span>
         </button>
         <button class="collapse" data-act="collapse" data-key="${esc(b.key)}" aria-label="Collapse ${esc(b.name)}" aria-expanded="${!collapsed.has(b.key)}">${ICON.chevron}</button>
       </div>
       <div class="box-meta">
-        <span class="count">${st.bought}/${st.total} bought</span>
+        <span class="count">${b.kind === "rice" ? `${b.cards.filter((c) => c.status === "given").length}/${st.total} given` : `${st.bought}/${st.total} bought`}</span>
         <span class="progress" aria-hidden="true"><span style="width:${pct}%"></span></span>
         ${flags.join("")}
         ${dates.length ? `<span>${esc(dates.join(" · "))}</span>` : ""}
@@ -436,6 +480,12 @@
       </div>`;
   }
 
+  function addRow(b) {
+    if (b.kind === "cat") return `<button class="add-row" data-act="add-card" data-id="${esc(b.id)}">+ Add #${(Math.max(0, ...b.cards.map((c) => c.number || 0)) + 1)}</button>`;
+    if (b.kind === "rice") return `<button class="add-row" data-act="add-rice" data-role="${esc(b.id)}">+ Add ${esc(b.name.toLowerCase())}</button>`;
+    return `<button class="add-row" data-act="add-family" data-recipient="${esc(b.name)}">+ Add a gift for ${esc(b.name)}</button>`;
+  }
+
   function listBox(b) {
     const st = stats(b.cards, b.kind === "cat" ? b.cat.budget ?? 0 : undefined);
     const shown = b.cards.filter((c) => statusFilter === "all" || (c.status || "todo") === statusFilter);
@@ -447,14 +497,12 @@
         ${boxHeader(b, st)}
         <div class="box-body">
           <div class="rows">
-            <div class="row head">${b.kind === "cat" ? "<span>#</span>" : ""}<span>STORE</span><span>${b.kind === "cat" ? "FOR / NOTE" : "GIFT"}</span><span class="amt">₱</span>${ICON.cart}</div>
+            <div class="row head">${b.kind === "cat" ? "<span>#</span>" : ""}${b.kind === "rice" ? "<span>Name</span><span>Note</span>" : `<span>Store</span><span>${b.kind === "cat" ? "For / Note" : "Gift"}</span>`}<span class="amt">₱</span><span class="hd-st">Status</span></div>
             ${rows || `<div class="kempty">Nothing ${statusFilter === "all" ? "here yet" : "marked “" + LABEL[statusFilter] + "”"}</div>`}
           </div>
           ${more > 0 ? `<button class="more" data-act="expand" data-key="${esc(b.key)}">Show ${more} more</button>` : ""}
           ${expanded.has(b.key) && shown.length > ROW_LIMIT ? `<button class="more" data-act="expand" data-key="${esc(b.key)}">Show less</button>` : ""}
-          ${b.kind === "cat"
-            ? `<button class="add-row" data-act="add-card" data-id="${esc(b.id)}">+ Add #${(Math.max(0, ...b.cards.map((c) => c.number || 0)) + 1)}</button>`
-            : `<button class="add-row" data-act="add-family" data-recipient="${esc(b.name)}">+ Add a gift for ${esc(b.name)}</button>`}
+          ${addRow(b)}
           ${boxFooter(st, b)}
         </div>
       </section>`;
@@ -469,6 +517,16 @@
     const give = effGive(c);
     if (give && (kind === "fam" || c.giveDate)) sub.push(`<span>give ${esc(giveLabel(give))}</span>`);
     let main;
+    if (kind === "rice") {
+      const amt = cardBudget(c);
+      return `
+      <div class="row item ${isBought(status) ? "done" : ""}" data-act="open-card" data-id="${esc(c.id)}" role="button" tabindex="0">
+        <span class="store name-cell">${c.recipient ? esc(c.recipient) : '<span class="blank-name">Add name</span>'}</span>
+        <span class="gift"><span class="t ${c.notes ? "" : "blank"}">${c.notes ? esc(c.notes) : "—"}</span>${isBought(status) ? `<span class="sub"><span class="st">${LABEL[status]}</span></span>` : ""}</span>
+        <span class="amt">${plain(amt)}</span>
+        <button class="tick ${status}" data-act="cycle" data-id="${esc(c.id)}" aria-label="${esc(LABEL[status])} — tap to mark ${esc(LABEL[NEXT[status]])}">${tickIcon(status)}</button>
+      </div>`;
+    }
     if (kind === "cat") {
       const bits = [c.recipient && "for " + c.recipient, c.notes].filter(Boolean).join(" · ");
       main = bits ? `<span class="t">${esc(bits)}</span>` : `<span class="t blank">—</span>`;
@@ -503,9 +561,7 @@
         ${boxHeader(b, st)}
         <div class="box-body">
           <div class="kcols">${cols}</div>
-          ${b.kind === "cat"
-            ? `<button class="add-row" data-act="add-card" data-id="${esc(b.id)}">+ Add #${(Math.max(0, ...b.cards.map((c) => c.number || 0)) + 1)}</button>`
-            : `<button class="add-row" data-act="add-family" data-recipient="${esc(b.name)}">+ Add a gift for ${esc(b.name)}</button>`}
+          ${addRow(b)}
           ${boxFooter(st, b)}
         </div>
       </section>`;
@@ -519,6 +575,12 @@
       const t = [`#${c.number}`, c.recipient && `for ${c.recipient}`, i?.cls && i.text].filter(Boolean).join(" · ");
       return `<div class="${cls}" ${drag} data-act="open-card" data-card="${esc(c.id)}" data-id="${esc(c.id)}" title="${esc(t)}" role="button" tabindex="0">
         <span class="n">#${c.number}</span>${c.recipient ? `<span class="w">${esc(c.recipient)}</span>` : ""}</div>`;
+    }
+    if (kind === "rice") {
+      const amt = cardBudget(c);
+      return `<div class="${cls}" ${drag} data-act="open-card" data-card="${esc(c.id)}" data-id="${esc(c.id)}" role="button" tabindex="0">
+        <div class="kt ${c.recipient ? "" : "blank-name"}">${c.recipient ? esc(c.recipient) : "Add name"}</div>
+        <div class="km">${c.notes ? `<span>${esc(c.notes)}</span>` : ""}${amt != null ? `<span>${peso(amt)}</span>` : ""}${c.movedBy && isBought(c.status) ? `<span>moved by ${esc(c.movedBy)}</span>` : ""}</div></div>`;
     }
     const meta = [];
     if (i) meta.push(i.cls ? `<span class="flag ${i.cls}">${esc(i.text)}</span>` : `<span>${esc(i.text)}</span>`);
@@ -534,7 +596,7 @@
   function renderWelcome() {
     $app.innerHTML = `
       <section class="welcome">
-        <section class="hero"><div class="titles"><span class="script">Christmas</span><span class="chunky">gift list</span></div>${HOLLY}</section>
+        <section class="hero">${CREST}<p class="eyebrow">Christmas ${christmasYear()}</p><h1>The Gift List</h1></section>
         <p>One shared list for the two of you. No sign-up — just share the link.</p>
         <button class="btn" data-act="create-list">Start a new shared list</button>
         <p class="hint" style="margin-top:16px">Already have a link? Just open it.</p>
@@ -573,7 +635,7 @@
           </select>
         </label>
       </div>
-      <input type="date" name="giveCustom" class="field" value="${giveSel === "custom" ? esc(give) : ""}" style="${giveSel === "custom" ? "" : "display:none;"}width:100%;border:1.5px solid #e6d5cb;border-radius:12px;padding:10px 12px;margin:-4px 0 12px;font-size:16px" aria-label="Custom give date" />
+      <input type="date" name="giveCustom" value="${giveSel === "custom" ? esc(give) : ""}" style="${giveSel === "custom" ? "" : "display:none;"}margin:-6px 0 14px" aria-label="Custom give date" />
       <div class="quick" style="margin:-6px 0 6px">${quick.map(([l, d]) => `<button type="button" data-quick-buy="${d}" aria-pressed="${obj.buyBy === d}">${l}</button>`).join("")}<button type="button" data-quick-buy="">Clear</button></div>
       ${inherit && (inherit.buyBy || inherit.giveDate) ? `<div class="hint" style="margin-bottom:12px">Blank dates use ${esc(inherit.name)}'s: ${[inherit.buyBy && "buy by " + shortDate(inherit.buyBy), inherit.giveDate && "give " + giveLabel(inherit.giveDate)].filter(Boolean).join(", ")}</div>` : ""}`;
   }
@@ -626,6 +688,52 @@
       </form>`, isCat ? null : "input[name=recipient]");
   }
 
+  function riceSheet(c, role) {
+    const isNew = !c;
+    c = c || { page: "rice", role: role || "housekeeping", status: "todo" };
+    const def = doc.rice?.pricePerBag;
+    const metaBits = [];
+    if (!isNew && c.addedBy) metaBits.push(`Added by ${esc(c.addedBy)}`);
+    if (!isNew && c.movedBy) metaBits.push(`Moved to ${esc(LABEL[c.status] || "To buy")} by ${esc(c.movedBy)}${c.movedAt ? " · " + esc(fmtStamp(c.movedAt)) : ""}`);
+    openSheet(`
+      <form data-form="rice" data-id="${esc(c.id || "")}">
+        <h3 id="sheet-title">${isNew ? "Add a recipient" : c.recipient ? esc(c.recipient) : "5kg rice recipient"}<small>5kg rice · ${esc(ROLE_LABEL[c.role] || "Other staff")}</small></h3>
+        ${metaBits.length ? `<p class="meta-line">${metaBits.join(" · ")}</p>` : ""}
+        ${isNew ? "" : `<div class="status-pick" role="group" aria-label="Move to">${STATUSES.map((x) =>
+          `<button type="button" data-act="move" data-id="${esc(c.id)}" data-v="${x.k}" aria-pressed="${(c.status || "todo") === x.k}">${x.label}</button>`).join("")}</div>`}
+        <label class="field"><span>Name</span><input name="recipient" maxlength="60" placeholder="e.g. Ate Joy" value="${esc(c.recipient || "")}" autocomplete="off" /></label>
+        <div class="row2">
+          <label class="field"><span>Role</span><select name="role">${ROLES.map((r) => `<option value="${r.k}" ${c.role === r.k ? "selected" : ""}>${r.label}</option>`).join("")}</select></label>
+          <label class="field"><span>₱ per bag</span><input name="price" inputmode="decimal" placeholder="${def != null ? plain(def) + " (default)" : "e.g. 320"}" value="${c.price ?? ""}" /></label>
+        </div>
+        <label class="field"><span>Note</span><input name="notes" maxlength="120" placeholder="optional — e.g. night shift, Tower 2" value="${esc(c.notes || "")}" autocomplete="off" /></label>
+        <div class="actions">
+          ${isNew ? "<span></span>" : `<button type="button" class="btn danger" data-act="delete-card" data-id="${esc(c.id)}">Delete</button>`}
+          <div class="right">
+            <button type="button" class="btn secondary" data-close>Cancel</button>
+            <button class="btn green">${isNew ? "Add" : "Save"}</button>
+          </div>
+        </div>
+      </form>`, "input[name=recipient]");
+  }
+
+  function riceSettingsSheet() {
+    const n = riceCards().length;
+    const def = doc.rice?.pricePerBag;
+    openSheet(`
+      <form data-form="rice-settings">
+        <h3 id="sheet-title">5kg rice<small>${n} recipient${n === 1 ? "" : "s"}</small></h3>
+        <label class="field"><span>Default ₱ per bag</span><input name="pricePerBag" inputmode="decimal" placeholder="e.g. 320" value="${def ?? ""}" /></label>
+        <p class="hint" style="margin:-6px 0 12px">Used for every recipient without their own price.${def != null && n ? ` Total for ${n}: ${peso(def * n)}.` : ""}</p>
+        <div class="actions"><span></span>
+          <div class="right">
+            <button type="button" class="btn secondary" data-close>Cancel</button>
+            <button class="btn green">Save</button>
+          </div>
+        </div>
+      </form>`, "input[name=pricePerBag]");
+  }
+
   function categorySheet(k) {
     const isNew = !k;
     k = k || { name: "", budget: null };
@@ -655,11 +763,12 @@
 
   function recipientSheet(key) {
     const cards = familyCards().filter((c) => recipKey(c.recipient) === key);
-    if (!cards.length) return;
-    const name = cards[0].recipient.trim();
+    const person = Object.values(doc.people || {}).find((p) => recipKey(p.name) === key);
+    if (!cards.length && !person) return;
+    const name = person ? person.name : cards[0].recipient.trim();
     openSheet(`
       <form data-form="recipient" data-key="${esc(key)}">
-        <h3 id="sheet-title">For ${esc(name)}<small>${cards.length} gift${cards.length > 1 ? "s" : ""}</small></h3>
+        <h3 id="sheet-title">For ${esc(name)}<small>${cards.length} gift${cards.length === 1 ? "" : "s"}</small></h3>
         <label class="field"><span>Name</span><input name="name" required maxlength="60" value="${esc(name)}" autocomplete="off" /></label>
         <div class="actions">
           <button type="button" class="btn danger" data-act="delete-recipient" data-key="${esc(key)}">Delete ${esc(name)}'s list</button>
@@ -672,18 +781,13 @@
   }
 
   function whoSheet(first) {
-    const names = new Set(["Dee"]);
-    Object.values(doc?.cards || {}).forEach((c) => { c.addedBy && names.add(c.addedBy); c.movedBy && names.add(c.movedBy); });
     openSheet(`
-      <form data-form="who">
-        <h3 id="sheet-title">${first ? "Hi! Who's shopping?" : "Who are you?"}</h3>
-        <p class="hint" style="font-size:14px;margin-top:-6px">Shows who added and moved each gift. Saved on this device only.</p>
-        <label class="field"><span>Your name</span>
-          <input name="me" required maxlength="30" value="${esc(me)}" placeholder="Your name" autocomplete="given-name" />
-          <div class="quick">${[...names].map((n) => `<button type="button" data-pick-name="${esc(n)}">${esc(n)}</button>`).join("")}</div>
-        </label>
-        <button class="btn green block">Let's go</button>
-      </form>`, "input[name=me]");
+      <div>
+        <h3 id="sheet-title">${first ? "Welcome. Who's this?" : "Who are you?"}</h3>
+        <p class="hint" style="font-size:14px;margin-top:-6px">So the list can show who added and moved each gift. Saved on this device only.</p>
+        <div class="who-pick">${PEOPLE.map((n) => `<button type="button" class="btn ${me === n ? "green" : "secondary"}" data-act="pick-me" data-v="${n}">${n}</button>`).join("")}</div>
+        ${first ? "" : `<button type="button" class="btn secondary block" data-close style="margin-top:10px">Cancel</button>`}
+      </div>`);
     if (first) $sheet.querySelector(".sheet-backdrop").removeAttribute("data-close");
   }
 
@@ -716,7 +820,7 @@
     const now = Date.now(), who = me;
     mutate((d) => { const x = d.cards[id]; if (x) { x.status = status; x.movedBy = who; x.movedAt = now; x.updatedAt = now; } });
     if (!quiet) {
-      const name = c.page === "board" ? `#${c.number}` : `“${c.title}”`;
+      const name = c.page === "board" ? `#${c.number}` : c.page === "rice" ? (c.recipient || "Recipient") : `“${c.title}”`;
       toast(`${name} → ${LABEL[status]}`, () =>
         mutate((d) => { const x = d.cards[id]; if (x) { x.status = prev; x.movedBy = prevBy; x.movedAt = prevAt; x.updatedAt = Date.now(); } }));
     }
@@ -730,8 +834,6 @@
       form.querySelectorAll("[data-quick-buy]").forEach((b) => b.setAttribute("aria-pressed", b === quickBuy && !!b.dataset.quickBuy));
       return;
     }
-    const pick = e.target.closest("[data-pick-name]");
-    if (pick) { pick.closest("form").me.value = pick.dataset.pickName; return; }
     if (e.target.closest("[data-close]")) return closeSheet();
 
     const el = e.target.closest("[data-act]");
@@ -751,6 +853,14 @@
         break;
       }
       case "who": return whoSheet(false);
+      case "pick-me":
+        me = el.dataset.v;
+        localStorage.setItem(LS_ME, me);
+        closeSheet();
+        render();
+        break;
+      case "add-rice": return riceSheet(null, el.dataset.role);
+      case "rice-settings": return riceSettingsSheet();
       case "share": return shareSheet();
       case "copy-link":
         try { await navigator.clipboard.writeText(shareUrl()); toast("Link copied!"); }
@@ -785,7 +895,11 @@
         if (c) moveCard(id, NEXT[c.status || "todo"]);
         break;
       }
-      case "open-card": if (doc.cards[id]) cardSheet(doc.cards[id]); break;
+      case "open-card": {
+        const c = doc.cards[id];
+        if (c) c.page === "rice" ? riceSheet(c) : cardSheet(c);
+        break;
+      }
       case "move": moveCard(id, el.dataset.v); closeSheet(); break;
       case "add-family": return cardSheet(null, { recipient: el.dataset.recipient || "" });
       case "edit-category": e.preventDefault(); if (doc.categories[id]) categorySheet(doc.categories[id]); break;
@@ -816,7 +930,7 @@
       }
       case "delete-card": {
         const c = doc.cards[id];
-        if (!c || !confirm(`Delete ${c.page === "board" ? "#" + c.number : "“" + c.title + "”"}?`)) return;
+        if (!c || !confirm(`Delete ${c.page === "board" ? "#" + c.number : c.page === "rice" ? c.recipient || "this recipient" : "“" + c.title + "”"}?`)) return;
         closeSheet();
         mutate((d) => { delete d.cards[id]; });
         toast("Deleted");
@@ -833,9 +947,12 @@
       case "delete-recipient": {
         const key = el.dataset.key;
         const n = familyCards().filter((c) => recipKey(c.recipient) === key).length;
-        if (!confirm(`Delete this person and their ${n} gift${n > 1 ? "s" : ""}?`)) return;
+        if (!confirm(`Delete this person and their ${n} gift${n === 1 ? "" : "s"}?`)) return;
         closeSheet();
-        mutate((d) => { for (const [cid, c] of Object.entries(d.cards)) if (c.page === "family" && recipKey(c.recipient) === key) delete d.cards[cid]; });
+        mutate((d) => {
+          for (const [cid, c] of Object.entries(d.cards)) if (c.page === "family" && recipKey(c.recipient) === key) delete d.cards[cid];
+          for (const [pk, p] of Object.entries(d.people || {})) if (recipKey(p.name) === key) delete d.people[pk];
+        });
         break;
       }
     }
@@ -862,12 +979,29 @@
     const now = Date.now();
     const who = me;
 
-    if (kind === "who") {
-      me = form.me.value.trim().slice(0, 30);
-      if (!me) return;
-      localStorage.setItem(LS_ME, me);
+    if (kind === "rice") {
+      const id = form.dataset.id || "rice-" + newId();
+      const isNew = !form.dataset.id;
+      const fields = {
+        recipient: form.recipient.value.trim(),
+        role: ROLE_LABEL[form.role.value] ? form.role.value : "other",
+        price: parseMoney(form.price.value),
+        notes: form.notes.value.trim(),
+        updatedAt: now,
+      };
+      mutate((d) => {
+        if (isNew) d.cards[id] = { id, page: "rice", status: "todo", addedBy: who, createdAt: now, ...fields };
+        else if (d.cards[id]) Object.assign(d.cards[id], fields);
+      });
       closeSheet();
-      render();
+      if (isNew) toast(`Added ${fields.recipient || "a recipient"}`);
+      return;
+    }
+
+    if (kind === "rice-settings") {
+      const v = parseMoney(form.pricePerBag.value);
+      mutate((d) => { d.rice = d.rice || {}; d.rice.pricePerBag = v; });
+      closeSheet();
       return;
     }
 
@@ -925,7 +1059,10 @@
       const key = form.dataset.key;
       const name = form.name.value.trim();
       if (!name) return;
-      mutate((d) => { for (const c of Object.values(d.cards)) if (c.page === "family" && recipKey(c.recipient) === key) { c.recipient = name; c.updatedAt = now; } });
+      mutate((d) => {
+        for (const c of Object.values(d.cards)) if (c.page === "family" && recipKey(c.recipient) === key) { c.recipient = name; c.updatedAt = now; }
+        for (const p of Object.values(d.people || {})) if (recipKey(p.name) === key) p.name = name;
+      });
       closeSheet();
     }
   });
